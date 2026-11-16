@@ -1,0 +1,23 @@
+services:
+  api:
+    build: ./backend/FinTrack.Api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Jwt__Key: cambia-este-secreto-por-uno-largo-y-aleatorio-de-mas-de-32-caracteres
+      Cors__Origins__0: http://localhost:8080
+    volumes:
+      - fintrack-data:/data
+    ports:
+      - "5100:5100"
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  fintrack-data:
