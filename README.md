@@ -1,6 +1,6 @@
 # FinTrack — Finanzas personales (React + TypeScript + .NET 8)
 
-[![CI](https://github.com/TU_USUARIO/fintrack/actions/workflows/ci.yml/badge.svg)](https://github.com/TU_USUARIO/fintrack/actions)
+[![CI](https://github.com/JimAcosta123/fintrack/actions/workflows/ci.yml/badge.svg)](https://github.com/JimAcosta123/fintrack/actions)
 
 Aplicacion full stack para registrar ingresos y gastos, organizarlos por categorias y ver un resumen mensual con graficos. **Frontend en React + TypeScript** (Vite, Recharts) y **backend en ASP.NET Core 8** con Entity Framework Core, migraciones y pruebas de integracion.
 
