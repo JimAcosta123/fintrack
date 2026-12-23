@@ -39,6 +39,8 @@ public class CategoryService
         var transactionCount = await _db.Transactions.CountAsync(t => t.CategoryId == id, ct);
         if (category.Type != request.Type && transactionCount > 0)
             throw ApiException.BadRequest("No puedes cambiar el tipo de una categoria que ya tiene movimientos");
+        if (request.Type != CategoryType.Expense && await _db.Budgets.AnyAsync(b => b.CategoryId == id, ct))
+            throw ApiException.BadRequest("Quita el presupuesto de la categoria antes de convertirla en ingreso");
 
         category.Name = name;
         category.Type = request.Type;

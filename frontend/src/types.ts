@@ -60,3 +60,27 @@ export interface Summary {
   byCategory: CategoryTotal[];
   lastMonths: MonthTotal[];
 }
+
+export type BudgetStatus = 'Ok' | 'Warning' | 'Exceeded';
+
+export interface Budget {
+  categoryId: number;
+  categoryName: string;
+  /** Limite mensual. */
+  amount: number;
+  spent: number;
+  /** Negativo si se supero el limite. */
+  remaining: number;
+  /** Porcentaje usado con un decimal; puede pasar de 100. */
+  percentUsed: number;
+  status: BudgetStatus;
+}
+
+export interface BudgetOverview {
+  month: string;
+  totalBudgeted: number;
+  totalSpent: number;
+  warningCount: number;
+  exceededCount: number;
+  items: Budget[];
+}

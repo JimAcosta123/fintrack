@@ -8,6 +8,7 @@ Aplicacion full stack para registrar ingresos y gastos, organizarlos por categor
 
 - Registro e inicio de sesion con JWT; cada usuario nuevo recibe categorias predeterminadas.
 - Movimientos (ingresos/gastos) con categoria, fecha y descripcion; listado **paginado** con filtros por mes, tipo, categoria y **busqueda por texto**; edicion y eliminacion con confirmacion.
+- **Presupuestos mensuales por categoria** con alertas: barra de progreso, aviso desde el 80% y al superar el limite; la tarjeta del resumen muestra solo los que necesitan atencion.
 - **Gestion de categorias**: crear, renombrar y eliminar (solo si no tienen movimientos). Los nombres no distinguen mayusculas.
 - **Resumen mensual**: totales, balance, gasto por categoria (grafico de dona) y tendencia de los ultimos 6 meses (barras).
 - Aislamiento estricto de datos: un usuario nunca ve ni puede usar categorias o movimientos de otro.
@@ -20,7 +21,7 @@ Aplicacion full stack para registrar ingresos y gastos, organizarlos por categor
 |-----------|-------------|
 | Frontend  | React 19, TypeScript 5.9, Vite 8, React Router 7, Axios, Recharts 3, ESLint 10 |
 | Backend   | C# / ASP.NET Core 10, EF Core 10 (SQLite, migraciones), JWT Bearer, BCrypt, rate limiting, health checks, Swashbuckle |
-| Pruebas   | xUnit + WebApplicationFactory + SQLite en memoria (30 pruebas de integracion), Vitest + Testing Library (19 pruebas) |
+| Pruebas   | xUnit + WebApplicationFactory + SQLite en memoria (46 pruebas), Vitest + Testing Library (23 pruebas) |
 | DevOps    | GitHub Actions (backend, frontend, imagenes Docker), Dependabot, Dockerfiles sin root, docker-compose con healthchecks |
 
 ## Estructura
@@ -29,20 +30,20 @@ Aplicacion full stack para registrar ingresos y gastos, organizarlos por categor
 backend/
 ├── FinTrack.Api/
 │   ├── Common/        # JwtOptions, ApiError, middleware de errores, registro de servicios (auth, rate limit, swagger)
-│   ├── Controllers/   # Auth, Categories, Transactions, Summary
+│   ├── Controllers/   # Auth, Budgets, Categories, Transactions, Summary
 │   ├── Data/          # AppDbContext (indices, collation NOCASE, reglas de borrado)
 │   ├── DTOs/          # records de request/response con validacion
 │   ├── Migrations/    # migraciones EF Core
-│   ├── Models/        # User, Category, Transaction
-│   └── Services/      # Auth, Category, Transaction, Summary, Token
-└── FinTrack.Tests/    # Auth, Categories, Transactions, Infrastructure (health, 401, 429)
+│   ├── Models/        # User, Category, Transaction, Budget
+│   └── Services/      # Auth, Budget, Category, Transaction, Summary, Token
+└── FinTrack.Tests/    # Auth, Budgets, Categories, Transactions, Infrastructure (health, 401, 429)
 frontend/
 └── src/
     ├── api/           # cliente axios tipado + interceptores JWT (+ tests)
-    ├── components/    # Layout, SummaryCards, Charts, TransactionForm, ConfirmDialog, ...
+    ├── components/    # Layout, SummaryCards, Charts, BudgetBar, BudgetAlerts, TransactionForm, ...
     ├── context/       # AuthContext
     ├── hooks/         # useFetch (carga con cancelacion), useDebouncedValue
-    ├── pages/         # Login, Register, Dashboard, Transactions, Categories (cargadas bajo demanda)
+    ├── pages/         # Login, Register, Dashboard, Transactions, Budgets, Categories (bajo demanda)
     └── utils/         # formato de moneda/fechas (+ tests)
 ```
 
@@ -103,6 +104,8 @@ cd frontend && npm run lint && npm test           # frontend
 | POST | /api/transactions | Crea movimiento |
 | PUT/DELETE | /api/transactions/{id} | Edita / elimina |
 | GET | /api/summary?month=yyyy-MM | Totales, balance, por categoria y ultimos 6 meses |
+| GET | /api/budgets?month=yyyy-MM | Presupuestos con gastado, restante, % y estado (Ok / Warning desde 80% / Exceeded) |
+| PUT/DELETE | /api/budgets/{categoryId} | Define o cambia / quita el limite mensual de una categoria de gasto |
 | GET | /api/health | Estado de la API y de la base de datos |
 
 ## Decisiones de diseno
@@ -114,11 +117,11 @@ cd frontend && npm run lint && npm test           # frontend
 - **Calidad**: warnings como errores, analizadores .NET (`latest-recommended`), auditoria de paquetes vulnerables en cada build, ESLint con las reglas de hooks de React 19, Dependabot.
 - Las pruebas levantan la API completa con `WebApplicationFactory` sobre SQLite en memoria: prueban rutas, autenticacion, validacion, rate limiting y consultas reales, no mocks.
 - El frontend separa el cliente HTTP tipado (`api/client.ts`) de los componentes; `useFetch` cancela peticiones obsoletas (sin condiciones de carrera al cambiar filtros rapido) y las paginas privadas se cargan bajo demanda (Recharts no se descarga en el login).
+- **Presupuestos** como limite mensual recurrente por categoria (relacion 1 a 1, se borra en cascada con la categoria); el calculo de estado es una funcion pura con pruebas de borde (79.9%, 80%, 100%, 100.01%).
 - Los montos se formatean con `Intl.NumberFormat` (soles peruanos) y las fechas usan la hora local (no UTC), desde utilidades probadas.
 
 ## Posibles mejoras
 
-- Presupuestos mensuales por categoria con alertas.
 - Exportar movimientos a CSV/Excel.
 - Movimientos recurrentes.
 - PostgreSQL como opcion de base de datos para despliegues con varios usuarios concurrentes.

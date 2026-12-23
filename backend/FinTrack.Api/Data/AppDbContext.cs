@@ -10,6 +10,7 @@ public class AppDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
+    public DbSet<Budget> Budgets => Set<Budget>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -37,6 +38,16 @@ public class AppDbContext : DbContext
             // No se puede borrar una categoria que tenga movimientos
             e.HasOne(t => t.Category).WithMany(c => c.Transactions).HasForeignKey(t => t.CategoryId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(t => t.User).WithMany(u => u.Transactions).HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Budget>(e =>
+        {
+            e.Property(b => b.Amount).HasPrecision(14, 2);
+            // Un presupuesto por categoria (relacion 1 a 1); al borrar la categoria se borra su presupuesto
+            e.HasIndex(b => b.CategoryId).IsUnique();
+            e.HasIndex(b => b.UserId);
+            e.HasOne(b => b.Category).WithOne(c => c.Budget).HasForeignKey<Budget>(b => b.CategoryId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(b => b.User).WithMany().HasForeignKey(b => b.UserId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
