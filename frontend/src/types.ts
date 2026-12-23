@@ -10,6 +10,8 @@ export interface Category {
   id: number;
   name: string;
   type: CategoryType;
+  /** Cantidad de movimientos; una categoria solo se puede borrar si es 0. */
+  transactionCount: number;
 }
 
 export interface Transaction {

@@ -8,6 +8,6 @@ public static class ClaimsExtensions
     public static int GetUserId(this ClaimsPrincipal user)
     {
         var value = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        return int.TryParse(value, out var id) ? id : throw new ApiException(401, "Token invalido");
+        return int.TryParse(value, out var id) ? id : throw ApiException.Unauthorized("Token invalido");
     }
 }

@@ -1,9 +1,7 @@
-using System.Text.Json;
-
 namespace FinTrack.Api.Common;
 
 /// <summary>Convierte excepciones en respuestas JSON uniformes { status, message }.</summary>
-public class ErrorHandlingMiddleware
+public partial class ErrorHandlingMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly ILogger<ErrorHandlingMiddleware> _logger;
@@ -20,21 +18,21 @@ public class ErrorHandlingMiddleware
         {
             await _next(context);
         }
-        catch (ApiException ex)
+        catch (ApiException ex) when (!context.Response.HasStarted)
         {
-            await WriteAsync(context, ex.StatusCode, ex.Message);
+            await new ApiError(ex.StatusCode, ex.Message).WriteAsync(context.Response);
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Error no controlado");
-            await WriteAsync(context, 500, "Error interno del servidor");
+            // El cliente cerro la conexion: no es un error del servidor
+        }
+        catch (Exception ex) when (!context.Response.HasStarted)
+        {
+            LogUnhandled(_logger, ex, context.Request.Method, context.Request.Path);
+            await new ApiError(StatusCodes.Status500InternalServerError, "Error interno del servidor").WriteAsync(context.Response);
         }
     }
 
-    private static Task WriteAsync(HttpContext context, int status, string message)
-    {
-        context.Response.StatusCode = status;
-        context.Response.ContentType = "application/json";
-        return context.Response.WriteAsync(JsonSerializer.Serialize(new { status, message }));
-    }
+    [LoggerMessage(Level = LogLevel.Error, Message = "Error no controlado en {Method} {Path}")]
+    private static partial void LogUnhandled(ILogger logger, Exception ex, string method, PathString path);
 }

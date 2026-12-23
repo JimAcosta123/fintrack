@@ -1,42 +1,47 @@
-import { useCallback, useEffect, useState } from 'react';
-import { categoriesApi, errorMessage, transactionsApi } from '../api/client';
+import { useCallback, useState } from 'react';
+import { categoriesApi, errorMessage, transactionsApi, type TransactionFilters } from '../api/client';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { MonthPicker } from '../components/MonthPicker';
 import { TransactionForm } from '../components/TransactionForm';
 import { TransactionTable } from '../components/TransactionTable';
-import type { Category, CategoryType, Paged, Transaction, TransactionInput } from '../types';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useFetch } from '../hooks/useFetch';
+import type { CategoryType, Transaction, TransactionInput } from '../types';
 import { currentMonth } from '../utils/format';
 
 const PAGE_SIZE = 10;
 
 export function Transactions() {
-  const [month, setMonth] = useState(currentMonth());
+  const [month, setMonth] = useState(currentMonth);
   const [type, setType] = useState<CategoryType | ''>('');
-  const [page, setPage] = useState(1);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [data, setData] = useState<Paged<Transaction> | null>(null);
+  const [categoryId, setCategoryId] = useState(0);
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search.trim());
+  const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
-  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
 
-  const load = useCallback(async () => {
-    setError('');
-    try {
-      setData(await transactionsApi.list({ month, type: type || undefined, page, pageSize: PAGE_SIZE }));
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }, [month, type, page]);
+  // La pagina se guarda junto con los filtros: si estos cambian, se vuelve a la 1 sin efectos extra
+  const filters: TransactionFilters = {
+    month,
+    type: type || undefined,
+    categoryId: categoryId || undefined,
+    search: debouncedSearch || undefined,
+    pageSize: PAGE_SIZE,
+  };
+  const filtersKey = JSON.stringify(filters);
+  const [pageState, setPageState] = useState({ filtersKey, page: 1 });
+  const page = pageState.filtersKey === filtersKey ? pageState.page : 1;
+  const setPage = (p: number) => setPageState({ filtersKey, page: p });
 
-  useEffect(() => {
-    categoriesApi.list().then(setCategories).catch((err) => setError(errorMessage(err)));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const categories = useFetch('categories', () => categoriesApi.list());
+  const list = useFetch(`${filtersKey}|${page}|${reloadKey}`, (signal) => transactionsApi.list({ ...filters, page }, signal));
+  const data = list.data;
+  const reload = () => setReloadKey((k) => k + 1);
 
   async function handleSubmit(input: TransactionInput) {
-    setError('');
+    setActionError('');
     try {
       if (editing) {
         await transactionsApi.update(editing.id, input);
@@ -44,9 +49,10 @@ export function Transactions() {
       } else {
         await transactionsApi.create(input);
       }
-      await load();
+      reload();
     } catch (err) {
-      setError(errorMessage(err));
+      setActionError(errorMessage(err));
+      throw err; // el formulario conserva los datos para corregirlos
     }
   }
 
@@ -54,26 +60,48 @@ export function Transactions() {
     if (!pendingDelete) return;
     try {
       await transactionsApi.remove(pendingDelete.id);
-      setPendingDelete(null);
-      await load();
+      if (editing?.id === pendingDelete.id) setEditing(null);
+      // Si era el unico elemento de la pagina, retrocede una
+      if (data && data.items.length === 1 && page > 1) setPage(page - 1);
+      reload();
     } catch (err) {
-      setError(errorMessage(err));
+      setActionError(errorMessage(err));
+    } finally {
+      setPendingDelete(null);
     }
   }
+
+  const allCategories = categories.data ?? [];
+  const visibleCategories = type ? allCategories.filter((c) => c.type === type) : allCategories;
+  const closeDialog = useCallback(() => setPendingDelete(null), []);
+  const error = actionError || list.error || categories.error;
 
   return (
     <>
       <div className="page-header">
         <h1>Movimientos</h1>
         <div className="filters">
-          <MonthPicker value={month} onChange={(m) => { setMonth(m); setPage(1); }} />
+          <MonthPicker value={month} onChange={setMonth} />
           <label>
             Tipo
-            <select value={type} onChange={(e) => { setType(e.target.value as CategoryType | ''); setPage(1); }}>
+            <select value={type} onChange={(e) => { setType(e.target.value as CategoryType | ''); setCategoryId(0); }}>
               <option value="">Todos</option>
               <option value="Income">Ingresos</option>
               <option value="Expense">Gastos</option>
             </select>
+          </label>
+          <label>
+            Categoria
+            <select value={categoryId} onChange={(e) => setCategoryId(Number(e.target.value))}>
+              <option value={0}>Todas</option>
+              {visibleCategories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Buscar
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="En la descripcion" maxLength={100} />
           </label>
         </div>
       </div>
@@ -81,32 +109,36 @@ export function Transactions() {
       {error && <p className="error" role="alert">{error}</p>}
 
       <div className="tx-layout">
-        <TransactionForm categories={categories} editing={editing} onSubmit={handleSubmit} onCancel={() => setEditing(null)} />
+        <TransactionForm
+          key={editing?.id ?? 'new'}
+          categories={allCategories}
+          editing={editing}
+          onSubmit={handleSubmit}
+          onCancel={() => setEditing(null)}
+        />
 
-        <section className="card">
+        <section className="card" aria-busy={list.loading}>
           <h2>Listado {data ? `(${data.totalItems})` : ''}</h2>
-          {data && <TransactionTable items={data.items} onEdit={setEditing} onDelete={setPendingDelete} />}
-          {data && data.totalPages > 1 && (
-            <div className="pagination">
-              <button className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button>
-              <span className="muted">Pagina {data.page} de {data.totalPages}</span>
-              <button className="btn btn-ghost btn-sm" disabled={page >= data.totalPages} onClick={() => setPage(page + 1)}>Siguiente</button>
+          {!data && list.loading && <p className="muted empty">Cargando movimientos...</p>}
+          {data && (
+            <div className={list.loading ? 'is-loading' : undefined}>
+              <TransactionTable items={data.items} onEdit={setEditing} onDelete={setPendingDelete} />
             </div>
+          )}
+          {data && data.totalPages > 1 && (
+            <nav className="pagination" aria-label="Paginacion">
+              <button className="btn btn-ghost btn-sm" disabled={page <= 1 || list.loading} onClick={() => setPage(page - 1)}>Anterior</button>
+              <span className="muted">Pagina {data.page} de {data.totalPages}</span>
+              <button className="btn btn-ghost btn-sm" disabled={page >= data.totalPages || list.loading} onClick={() => setPage(page + 1)}>Siguiente</button>
+            </nav>
           )}
         </section>
       </div>
 
       {pendingDelete && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="del-title">
-          <div className="card modal">
-            <h2 id="del-title">Eliminar movimiento</h2>
-            <p>Se eliminara "{pendingDelete.description || pendingDelete.categoryName}". Esta accion no se puede deshacer.</p>
-            <div className="form-actions">
-              <button className="btn btn-ghost" onClick={() => setPendingDelete(null)}>Cancelar</button>
-              <button className="btn btn-danger" onClick={confirmDelete}>Eliminar</button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog title="Eliminar movimiento" onConfirm={confirmDelete} onCancel={closeDialog}>
+          <p>Se eliminara "{pendingDelete.description || pendingDelete.categoryName}". Esta accion no se puede deshacer.</p>
+        </ConfirmDialog>
       )}
     </>
   );

@@ -3,21 +3,26 @@ services:
     build: ./backend/FinTrack.Api
     restart: unless-stopped
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      Jwt__Key: cambia-este-secreto-por-uno-largo-y-aleatorio-de-mas-de-32-caracteres
+      ASPNETCORE_ENVIRONMENT: Production
+      # Define JWT_KEY en un archivo .env (ver .env.example). El valor por defecto es solo para probar en local.
+      Jwt__Key: ${JWT_KEY:-cambia-este-secreto-por-uno-largo-y-aleatorio-de-mas-de-32-caracteres}
       Cors__Origins__0: http://localhost:8080
+      ReverseProxy__Enabled: "true"
+      Swagger__Enabled: ${SWAGGER_ENABLED:-true}
     volumes:
       - fintrack-data:/data
     ports:
-      - "5100:5100"
+      # Solo accesible desde esta maquina (Swagger); el trafico normal entra por nginx
+      - "127.0.0.1:5100:5100"
 
   web:
     build: ./frontend
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     ports:
-      - "8080:80"
+      - "8080:8080"
 
 volumes:
   fintrack-data:

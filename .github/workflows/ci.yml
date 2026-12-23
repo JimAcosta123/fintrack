@@ -5,18 +5,31 @@ on:
     branches: [main]
   pull_request:
 
+# Cancela ejecuciones anteriores del mismo PR/rama si llega un push nuevo
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   backend:
-    name: Backend (.NET 8)
+    name: Backend (.NET 10)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - run: dotnet restore FinTrack.sln
+      # Warnings como errores (analizadores + auditoria de paquetes vulnerables NuGet)
       - run: dotnet build FinTrack.sln --no-restore --configuration Release
-      - run: dotnet test FinTrack.sln --no-build --configuration Release --verbosity normal
+      - run: dotnet test FinTrack.sln --no-build --configuration Release --logger "console;verbosity=normal" --collect:"XPlat Code Coverage"
+      - name: Verifica que no falten migraciones de EF Core
+        run: |
+          dotnet tool restore
+          dotnet tool run dotnet-ef migrations has-pending-model-changes --project backend/FinTrack.Api --no-build --configuration Release
 
   frontend:
     name: Frontend (React + TypeScript)
@@ -28,10 +41,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  docker:
+    name: Imagenes Docker
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build

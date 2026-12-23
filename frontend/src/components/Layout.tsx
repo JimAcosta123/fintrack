@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Suspense } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../context/AuthContext';
 
 export function Layout() {
@@ -14,6 +15,7 @@ export function Layout() {
         <nav className="nav">
           <NavLink to="/" end>Resumen</NavLink>
           <NavLink to="/movimientos">Movimientos</NavLink>
+          <NavLink to="/categorias">Categorias</NavLink>
         </nav>
         <div className="user">
           <span className="user-name">{user?.name}</span>
@@ -23,7 +25,10 @@ export function Layout() {
         </div>
       </header>
       <main className="content">
-        <Outlet />
+        {/* Suspense aqui: mientras carga una pagina diferida, la barra superior sigue visible */}
+        <Suspense fallback={<p className="muted empty">Cargando...</p>}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

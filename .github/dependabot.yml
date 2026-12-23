@@ -1,0 +1,35 @@
+# Dependabot abre PRs semanales con actualizaciones; el CI valida cada una antes de fusionarla.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      microsoft:
+        patterns: ["Microsoft.*", "System.*"]
+    ignore:
+      # FluentAssertions 8+ tiene licencia comercial: se mantiene la 6.x a proposito
+      - dependency-name: FluentAssertions
+        versions: [">=7.0.0"]
+      # Se sigue la linea LTS de .NET 10 (las 11.x son STS)
+      - dependency-name: "Microsoft.*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      dev-tooling:
+        dependency-type: development
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: docker
+    directories: [/backend/FinTrack.Api, /frontend]
+    schedule:
+      interval: monthly

@@ -1,3 +1,4 @@
+using System.Globalization;
 using FinTrack.Api.Data;
 using FinTrack.Api.DTOs;
 using FinTrack.Api.Models;
@@ -7,27 +8,25 @@ namespace FinTrack.Api.Services;
 
 public class SummaryService
 {
-    private const int MonthsOfHistory = 6;
+    public const int MonthsOfHistory = 6;
     private readonly AppDbContext _db;
 
     public SummaryService(AppDbContext db) => _db = db;
 
-    public async Task<SummaryResponse> GetAsync(int userId, string month)
+    public async Task<SummaryResponse> GetAsync(int userId, string month, CancellationToken ct = default)
     {
         var (from, to) = TransactionService.MonthRange(month);
         var historyFrom = from.AddMonths(-(MonthsOfHistory - 1));
 
-        // Se traen las filas del rango (pocas: son los movimientos de un usuario en 6 meses)
-        // y se agrupan en memoria. SQLite no soporta SUM sobre decimal en SQL y asi
-        // evitamos perder precision convirtiendo a double.
-        var rows = await _db.Transactions
+        // Se traen solo las columnas necesarias del rango (aprovecha el indice UserId+Date)
+        // y se agrupan en memoria: SQLite no soporta SUM sobre decimal sin perder precision.
+        var rows = await _db.Transactions.AsNoTracking()
             .Where(t => t.UserId == userId && t.Date >= historyFrom && t.Date <= to)
             .Select(t => new { t.CategoryId, CategoryName = t.Category!.Name, t.Category.Type, t.Date, t.Amount })
-            .ToListAsync();
+            .ToListAsync(ct);
 
-        var monthRows = rows.Where(r => r.Date >= from).ToList();
-
-        var byCategory = monthRows
+        var byCategory = rows
+            .Where(r => r.Date >= from)
             .GroupBy(r => new { r.CategoryId, r.CategoryName, r.Type })
             .Select(g => new CategoryTotal(g.Key.CategoryId, g.Key.CategoryName, g.Key.Type, g.Sum(r => r.Amount)))
             .OrderByDescending(c => c.Total)
@@ -36,13 +35,15 @@ public class SummaryService
         var income = byCategory.Where(c => c.Type == CategoryType.Income).Sum(c => c.Total);
         var expense = byCategory.Where(c => c.Type == CategoryType.Expense).Sum(c => c.Total);
 
-        // Tendencia de los ultimos meses (incluido el consultado) para el grafico de barras
+        // Una sola pasada: totales por (mes, tipo) para el grafico de tendencia
+        var totals = rows
+            .GroupBy(r => (r.Date.Year, r.Date.Month, r.Type))
+            .ToDictionary(g => g.Key, g => g.Sum(r => r.Amount));
+        decimal TotalOf(DateOnly m, CategoryType type) => totals.GetValueOrDefault((m.Year, m.Month, type));
+
         var lastMonths = Enumerable.Range(0, MonthsOfHistory)
             .Select(i => historyFrom.AddMonths(i))
-            .Select(m => new MonthTotal(
-                m.ToString("yyyy-MM"),
-                rows.Where(r => r.Date.Year == m.Year && r.Date.Month == m.Month && r.Type == CategoryType.Income).Sum(r => r.Amount),
-                rows.Where(r => r.Date.Year == m.Year && r.Date.Month == m.Month && r.Type == CategoryType.Expense).Sum(r => r.Amount)))
+            .Select(m => new MonthTotal(m.ToString("yyyy-MM", CultureInfo.InvariantCulture), TotalOf(m, CategoryType.Income), TotalOf(m, CategoryType.Expense)))
             .ToList();
 
         return new SummaryResponse(month, income, expense, income - expense, byCategory, lastMonths);

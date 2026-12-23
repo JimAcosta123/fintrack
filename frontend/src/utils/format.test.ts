@@ -1,4 +1,4 @@
-import { formatCurrency, formatDate, formatMonthLabel } from './format';
+import { currentMonth, formatCurrency, formatDate, formatMonthLabel, today } from './format';
 
 describe('formatCurrency', () => {
   it('formatea en soles con dos decimales', () => {
@@ -17,5 +17,18 @@ describe('formatMonthLabel', () => {
   it('muestra mes abreviado y anio', () => {
     expect(formatMonthLabel('2026-11')).toMatch(/nov/i);
     expect(formatMonthLabel('2026-11')).toContain('2026');
+  });
+});
+
+describe('today / currentMonth', () => {
+  it('usa la fecha LOCAL, no la UTC (bug de las 7 p. m. en Peru)', () => {
+    // 23 de diciembre, 23:30 hora local: en UTC ya seria 24 en zonas al oeste de Greenwich
+    const lateNight = new Date(2026, 11, 23, 23, 30);
+    expect(today(lateNight)).toBe('2026-12-23');
+    expect(currentMonth(lateNight)).toBe('2026-12');
+  });
+
+  it('rellena mes y dia con cero', () => {
+    expect(today(new Date(2026, 0, 5))).toBe('2026-01-05');
   });
 });
