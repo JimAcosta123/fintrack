@@ -7,7 +7,7 @@ COPY . .
 RUN dotnet publish -c Release -o /app/publish --no-restore -p:UseAppHost=false
 
 # --- Ejecucion (imagen Alpine: pequena y con wget para el healthcheck) ---
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine
 WORKDIR /app
 
 # La base SQLite vive en un volumen que debe pertenecer al usuario sin privilegios
