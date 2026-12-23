@@ -1,72 +1,53 @@
-using System.Text;
 using System.Text.Json.Serialization;
 using FinTrack.Api.Common;
 using FinTrack.Api.Data;
 using FinTrack.Api.Services;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// --- Base de datos (SQLite por defecto; la cadena se puede sobreescribir por variable de entorno) ---
+// --- Base de datos (SQLite por defecto; la cadena se puede sobreescribir con ConnectionStrings__DefaultConnection) ---
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<CategoryService>();
 builder.Services.AddScoped<TransactionService>();
 builder.Services.AddScoped<SummaryService>();
 
-// --- Autenticacion JWT ---
-var jwtKey = builder.Configuration["Jwt:Key"] ?? throw new InvalidOperationException("Falta Jwt:Key en la configuracion");
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
+builder.Services.AddJwtAuthentication(builder.Configuration);
+builder.Services.AddAuthRateLimiting();
+builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database");
+
+// Detras de un proxy inverso (nginx en docker-compose) la IP real del cliente llega en X-Forwarded-For;
+// sin esto, el rate limiting veria a todos los usuarios con la IP del proxy.
+var behindProxy = builder.Configuration.GetValue<bool>("ReverseProxy:Enabled");
+if (behindProxy)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
     {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            ValidIssuer = builder.Configuration["Jwt:Issuer"],
-            ValidAudience = builder.Configuration["Jwt:Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
-            ClockSkew = TimeSpan.FromSeconds(30),
-        };
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        // La red de Docker no es conocida de antemano; la API solo debe ser accesible a traves del proxy
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
     });
-builder.Services.AddAuthorization();
+}
 
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-    policy.WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? new[] { "http://localhost:5173" })
+    policy.WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173"])
           .AllowAnyHeader().AllowAnyMethod()));
 
 builder.Services.AddControllers()
-    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
+    .AddUniformValidationErrors();
 
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(options =>
-{
-    options.SwaggerDoc("v1", new OpenApiInfo
-    {
-        Title = "FinTrack API",
-        Version = "v1",
-        Description = "API de finanzas personales: categorias, movimientos y resumen mensual.",
-    });
-    var scheme = new OpenApiSecurityScheme
-    {
-        Scheme = "bearer", BearerFormat = "JWT", Name = "Authorization",
-        In = ParameterLocation.Header, Type = SecuritySchemeType.Http,
-        Description = "Pega aqui el token devuelto por /api/auth/login",
-    };
-    options.AddSecurityDefinition("Bearer", scheme);
-    options.AddSecurityRequirement(new OpenApiSecurityRequirement
-    {
-        { new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } }, Array.Empty<string>() }
-    });
-});
+builder.Services.AddSwaggerWithJwt();
 
 var app = builder.Build();
 
@@ -76,19 +57,32 @@ using (var scope = app.Services.CreateScope())
     scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
 }
 
+if (behindProxy) app.UseForwardedHeaders();
+
 app.UseMiddleware<ErrorHandlingMiddleware>();
 
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
 app.UseCors();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "fintrack-api" }));
+
+// Health check que tambien verifica la conexion a la base de datos (lo usa docker-compose)
+app.MapHealthChecks("/api/health", new HealthCheckOptions
+{
+    ResponseWriter = (context, report) => context.Response.WriteAsJsonAsync(new
+    {
+        status = report.Status == HealthStatus.Healthy ? "ok" : "unhealthy",
+        service = "fintrack-api",
+        checks = report.Entries.ToDictionary(e => e.Key, e => e.Value.Status.ToString()),
+    }),
+});
 
 app.Run();
 

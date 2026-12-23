@@ -1,32 +1,21 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { errorMessage, summaryApi, transactionsApi } from '../api/client';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { summaryApi, transactionsApi } from '../api/client';
 import { ExpensesByCategoryChart, MonthlyTrendChart } from '../components/Charts';
 import { MonthPicker } from '../components/MonthPicker';
 import { SummaryCards } from '../components/SummaryCards';
-import type { Summary, Transaction } from '../types';
+import { useFetch } from '../hooks/useFetch';
 import { currentMonth, formatCurrency, formatDate } from '../utils/format';
 
 export function Dashboard() {
-  const [month, setMonth] = useState(currentMonth());
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [recent, setRecent] = useState<Transaction[]>([]);
-  const [error, setError] = useState('');
+  const [month, setMonth] = useState(currentMonth);
 
-  useEffect(() => {
-    let cancelled = false;
-    setError('');
-    Promise.all([summaryApi.get(month), transactionsApi.list({ month, pageSize: 5 })])
-      .then(([s, t]) => {
-        if (cancelled) return;
-        setSummary(s);
-        setRecent(t.items);
-      })
-      .catch((err) => !cancelled && setError(errorMessage(err)));
-    return () => {
-      cancelled = true;
-    };
-  }, [month]);
+  // Si el usuario cambia de mes rapido, useFetch cancela las peticiones anteriores
+  const { data, error, loading } = useFetch(`dashboard|${month}`, (signal) =>
+    Promise.all([summaryApi.get(month, signal), transactionsApi.list({ month, pageSize: 5 }, signal)]),
+  );
+  const summary = data?.[0] ?? null;
+  const recent = data?.[1].items ?? [];
 
   return (
     <>
@@ -37,8 +26,10 @@ export function Dashboard() {
 
       {error && <p className="error" role="alert">{error}</p>}
 
+      {!summary && loading && <p className="muted empty">Cargando resumen...</p>}
+
       {summary && (
-        <>
+        <div className={loading ? 'is-loading' : undefined} aria-busy={loading}>
           <SummaryCards totalIncome={summary.totalIncome} totalExpense={summary.totalExpense} balance={summary.balance} />
 
           <div className="charts-grid">
@@ -73,7 +64,7 @@ export function Dashboard() {
               </ul>
             )}
           </section>
-        </>
+        </div>
       )}
     </>
   );

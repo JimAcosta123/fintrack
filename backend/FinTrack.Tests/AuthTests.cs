@@ -51,6 +51,38 @@ public class AuthTests : IClassFixture<FinTrackApiFactory>
     }
 
     [Fact]
+    public async Task Register_ShortPassword_Returns400WithFieldError()
+    {
+        var client = _factory.CreateClient();
+
+        var res = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest("Ana", "corta@test.com", "1234567"), TestHelpers.Json);
+
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res.ReadErrorAsync()).Errors.Should().ContainKey("password");
+    }
+
+    [Fact]
+    public async Task Login_IsCaseInsensitiveOnEmail_AndReturnsToken()
+    {
+        var client = _factory.CreateClient();
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest("Rosa", "rosa@test.com", "secreto123"), TestHelpers.Json);
+
+        var res = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest("  ROSA@test.com ", "secreto123"), TestHelpers.Json);
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await res.Content.ReadFromJsonAsync<AuthResponse>(TestHelpers.Json))!.Name.Should().Be("Rosa");
+    }
+
+    [Fact]
+    public async Task Login_UnknownEmail_Returns401WithSameMessage()
+    {
+        var res = await _factory.CreateClient().PostAsJsonAsync("/api/auth/login", new LoginRequest("noexiste@test.com", "secreto123"), TestHelpers.Json);
+
+        res.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await res.ReadErrorAsync()).Message.Should().Be("Credenciales invalidas");
+    }
+
+    [Fact]
     public async Task Login_WrongPassword_Returns401()
     {
         var client = _factory.CreateClient();

@@ -4,9 +4,9 @@ using FinTrack.Api.Models;
 namespace FinTrack.Api.DTOs;
 
 public record TransactionRequest(
-    [Range(0.01, 1_000_000_000, ErrorMessage = "El monto debe ser mayor a 0")] decimal Amount,
-    [Required] DateOnly Date,
-    [MaxLength(200)] string? Description,
+    [Range(typeof(decimal), "0.01", "1000000000", ErrorMessage = "El monto debe estar entre 0.01 y 1,000,000,000")] decimal Amount,
+    [Required(ErrorMessage = "La fecha es obligatoria")] DateOnly Date,
+    [MaxLength(200, ErrorMessage = "La descripcion admite como maximo 200 caracteres")] string? Description,
     [Range(1, int.MaxValue, ErrorMessage = "La categoria es obligatoria")] int CategoryId);
 
 public record TransactionResponse(

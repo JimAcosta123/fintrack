@@ -22,7 +22,8 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<Category>(e =>
         {
-            e.Property(c => c.Name).HasMaxLength(60).IsRequired();
+            // NOCASE: "Comida" y "comida" se consideran el mismo nombre (comparaciones e indice unico)
+            e.Property(c => c.Name).HasMaxLength(60).IsRequired().UseCollation("NOCASE");
             // Un usuario no puede repetir nombres de categoria
             e.HasIndex(c => new { c.UserId, c.Name }).IsUnique();
             e.HasOne(c => c.User).WithMany(u => u.Categories).HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
