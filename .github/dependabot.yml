@@ -23,6 +23,11 @@ updates:
     groups:
       dev-tooling:
         dependency-type: development
+    ignore:
+      # React Router 8 es un cambio mayor: se queda en 7.x hasta revisar el changelog y probar
+      # la navegacion a mano. Quita esta regla cuando se decida migrar.
+      - dependency-name: react-router
+        versions: [">=8.0.0"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -33,3 +38,8 @@ updates:
     directories: [/backend/FinTrack.Api, /frontend]
     schedule:
       interval: monthly
+    ignore:
+      # Las imagenes deben coincidir con el TargetFramework (net10.0, LTS): una app net10.0
+      # no arranca sobre el runtime de .NET 11. Se cambian a mano junto con el .csproj.
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
