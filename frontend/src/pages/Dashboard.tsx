@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { summaryApi, transactionsApi } from '../api/client';
+import { budgetsApi, summaryApi, transactionsApi } from '../api/client';
+import { BudgetAlerts } from '../components/BudgetAlerts';
 import { ExpensesByCategoryChart, MonthlyTrendChart } from '../components/Charts';
 import { MonthPicker } from '../components/MonthPicker';
 import { SummaryCards } from '../components/SummaryCards';
@@ -12,10 +13,15 @@ export function Dashboard() {
 
   // Si el usuario cambia de mes rapido, useFetch cancela las peticiones anteriores
   const { data, error, loading } = useFetch(`dashboard|${month}`, (signal) =>
-    Promise.all([summaryApi.get(month, signal), transactionsApi.list({ month, pageSize: 5 }, signal)]),
+    Promise.all([
+      summaryApi.get(month, signal),
+      transactionsApi.list({ month, pageSize: 5 }, signal),
+      budgetsApi.overview(month, signal),
+    ]),
   );
   const summary = data?.[0] ?? null;
   const recent = data?.[1].items ?? [];
+  const budgets = data?.[2] ?? null;
 
   return (
     <>
@@ -31,6 +37,8 @@ export function Dashboard() {
       {summary && (
         <div className={loading ? 'is-loading' : undefined} aria-busy={loading}>
           <SummaryCards totalIncome={summary.totalIncome} totalExpense={summary.totalExpense} balance={summary.balance} />
+
+          {budgets && <BudgetAlerts overview={budgets} />}
 
           <div className="charts-grid">
             <section className="card">

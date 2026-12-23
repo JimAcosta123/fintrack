@@ -1,5 +1,7 @@
 import axios from 'axios';
-import type { AuthUser, Category, CategoryType, Paged, Summary, Transaction, TransactionInput } from '../types';
+import type {
+  AuthUser, Budget, BudgetOverview, Category, CategoryType, Paged, Summary, Transaction, TransactionInput,
+} from '../types';
 
 export const STORAGE_KEY = 'fintrack.user';
 
@@ -100,6 +102,13 @@ export const transactionsApi = {
   create: (input: TransactionInput) => api.post<Transaction>('/transactions', input).then((r) => r.data),
   update: (id: number, input: TransactionInput) => api.put<Transaction>(`/transactions/${id}`, input).then((r) => r.data),
   remove: (id: number) => api.delete(`/transactions/${id}`),
+};
+
+export const budgetsApi = {
+  overview: (month: string, signal?: AbortSignal) =>
+    api.get<BudgetOverview>('/budgets', { params: { month }, signal }).then((r) => r.data),
+  set: (categoryId: number, amount: number) => api.put<Budget>(`/budgets/${categoryId}`, { amount }).then((r) => r.data),
+  remove: (categoryId: number) => api.delete(`/budgets/${categoryId}`),
 };
 
 export const summaryApi = {

@@ -15,4 +15,7 @@ public class Category
     public int UserId { get; set; }
     public User? User { get; set; }
     public List<Transaction> Transactions { get; set; } = new();
+
+    /// <summary>Limite mensual (solo categorias de gasto); null si no tiene.</summary>
+    public Budget? Budget { get; set; }
 }

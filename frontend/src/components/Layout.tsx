@@ -15,6 +15,7 @@ export function Layout() {
         <nav className="nav">
           <NavLink to="/" end>Resumen</NavLink>
           <NavLink to="/movimientos">Movimientos</NavLink>
+          <NavLink to="/presupuestos">Presupuestos</NavLink>
           <NavLink to="/categorias">Categorias</NavLink>
         </nav>
         <div className="user">
