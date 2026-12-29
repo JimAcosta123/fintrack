@@ -115,6 +115,10 @@ th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: u
 .inline-edit { grid-column: 1 / -1; display: flex; gap: 0.5rem; }
 .inline-edit input { flex: 1; }
 
+/* Exportar */
+.export-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.section-header { gap: 0.75rem; flex-wrap: wrap; }
+
 /* Presupuestos */
 :root { --warning: #d97706; }
 @media (prefers-color-scheme: dark) { :root { --warning: #fbbf24; } }

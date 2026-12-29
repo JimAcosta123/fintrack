@@ -25,6 +25,46 @@ public class TransactionsController : ControllerBase
         CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 20) =>
         Ok(await _service.ListAsync(User.GetUserId(), new TransactionQuery(month, categoryId, type, search, page, pageSize), ct));
 
+    /// <summary>Maximo de filas por exportacion (protege la memoria del servidor).</summary>
+    public const int MaxExportRows = 50_000;
+
+    /// <summary>
+    /// Exporta TODOS los movimientos que cumplen los filtros (no solo una pagina) a CSV o Excel.
+    /// format=csv|xlsx; acepta los mismos filtros que el listado: month, type, categoryId, search.
+    /// </summary>
+    [HttpGet("export")]
+    [Produces("text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/json")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Export(
+        [FromQuery] string? format, [FromQuery] string? month, [FromQuery] int? categoryId, [FromQuery] CategoryType? type,
+        [FromQuery] string? search, CancellationToken ct)
+    {
+        var kind = format?.Trim().ToUpperInvariant() switch
+        {
+            "CSV" => "csv",
+            "XLSX" or "EXCEL" => "xlsx",
+            _ => throw ApiException.BadRequest("El formato debe ser csv o xlsx"),
+        };
+
+        var rows = await _service.ListForExportAsync(
+            User.GetUserId(), new TransactionQuery(month, categoryId, type, search), MaxExportRows, ct);
+
+        // Datos financieros: que ningun proxy ni el navegador guarden copia
+        Response.Headers.CacheControl = "no-store";
+        var fileName = ExportFileName(month, type, kind);
+        return kind == "csv"
+            ? File(TransactionExporter.ToCsv(rows), "text/csv; charset=utf-8", fileName)
+            : File(TransactionExporter.ToXlsx(rows), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+    }
+
+    /// <summary>"fintrack-movimientos-2026-12-gastos.xlsx" (sin tildes, para cualquier sistema de archivos).</summary>
+    public static string ExportFileName(string? month, CategoryType? type, string extension)
+    {
+        var parts = new List<string> { "fintrack-movimientos", string.IsNullOrWhiteSpace(month) ? "todos" : month.Trim() };
+        if (type is not null) parts.Add(type == CategoryType.Income ? "ingresos" : "gastos");
+        return $"{string.Join('-', parts)}.{extension}";
+    }
+
     [HttpPost]
     [ProducesResponseType(typeof(TransactionResponse), StatusCodes.Status201Created)]
     public async Task<ActionResult<TransactionResponse>> Create(TransactionRequest request, CancellationToken ct)

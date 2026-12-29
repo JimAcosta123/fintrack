@@ -42,7 +42,9 @@ if (behindProxy)
 
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173"])
-          .AllowAnyHeader().AllowAnyMethod()));
+          .AllowAnyHeader().AllowAnyMethod()
+          // El frontend lee el nombre del archivo exportado de esta cabecera
+          .WithExposedHeaders("Content-Disposition")));
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))

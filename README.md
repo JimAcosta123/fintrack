@@ -9,6 +9,7 @@ Aplicacion full stack para registrar ingresos y gastos, organizarlos por categor
 - Registro e inicio de sesion con JWT; cada usuario nuevo recibe categorias predeterminadas.
 - Movimientos (ingresos/gastos) con categoria, fecha y descripcion; listado **paginado** con filtros por mes, tipo, categoria y **busqueda por texto**; edicion y eliminacion con confirmacion.
 - **Presupuestos mensuales por categoria** con alertas: barra de progreso, aviso desde el 80% y al superar el limite; la tarjeta del resumen muestra solo los que necesitan atencion.
+- **Exportar a CSV y Excel (.xlsx)** desde Movimientos: respeta los filtros activos (mes, tipo, categoria y busqueda) y exporta todos los resultados, no solo la pagina visible. Columnas: fecha, tipo, categoria, descripcion y monto.
 - **Gestion de categorias**: crear, renombrar y eliminar (solo si no tienen movimientos). Los nombres no distinguen mayusculas.
 - **Resumen mensual**: totales, balance, gasto por categoria (grafico de dona) y tendencia de los ultimos 6 meses (barras).
 - Aislamiento estricto de datos: un usuario nunca ve ni puede usar categorias o movimientos de otro.
@@ -20,8 +21,8 @@ Aplicacion full stack para registrar ingresos y gastos, organizarlos por categor
 | Capa      | Tecnologias |
 |-----------|-------------|
 | Frontend  | React 19, TypeScript 5.9, Vite 8, React Router 7, Axios, Recharts 3, ESLint 10 |
-| Backend   | C# / ASP.NET Core 10, EF Core 10 (SQLite, migraciones), JWT Bearer, BCrypt, rate limiting, health checks, Swashbuckle |
-| Pruebas   | xUnit + WebApplicationFactory + SQLite en memoria (46 pruebas), Vitest + Testing Library (23 pruebas) |
+| Backend   | C# / ASP.NET Core 10, EF Core 10 (SQLite, migraciones), JWT Bearer, BCrypt, rate limiting, health checks, Swashbuckle, DocumentFormat.OpenXml (Excel, MIT) |
+| Pruebas   | xUnit + WebApplicationFactory + SQLite en memoria (73 pruebas), Vitest + Testing Library (31 pruebas) |
 | DevOps    | GitHub Actions (backend, frontend, imagenes Docker), Dependabot, Dockerfiles sin root, docker-compose con healthchecks |
 
 ## Estructura
@@ -101,6 +102,7 @@ cd frontend && npm run lint && npm test           # frontend
 | GET/POST | /api/categories | Lista (con cantidad de movimientos) / crea categorias |
 | PUT/DELETE | /api/categories/{id} | Edita / elimina (409 si tiene movimientos) |
 | GET | /api/transactions?month=yyyy-MM&type=&categoryId=&search=&page=&pageSize= | Lista paginada (maximo 100 por pagina) |
+| GET | /api/transactions/export?format=csv\|xlsx&month=&type=&categoryId=&search= | Descarga todos los movimientos filtrados (maximo 50.000) |
 | POST | /api/transactions | Crea movimiento |
 | PUT/DELETE | /api/transactions/{id} | Edita / elimina |
 | GET | /api/summary?month=yyyy-MM | Totales, balance, por categoria y ultimos 6 meses |
@@ -118,11 +120,11 @@ cd frontend && npm run lint && npm test           # frontend
 - Las pruebas levantan la API completa con `WebApplicationFactory` sobre SQLite en memoria: prueban rutas, autenticacion, validacion, rate limiting y consultas reales, no mocks.
 - El frontend separa el cliente HTTP tipado (`api/client.ts`) de los componentes; `useFetch` cancela peticiones obsoletas (sin condiciones de carrera al cambiar filtros rapido) y las paginas privadas se cargan bajo demanda (Recharts no se descarga en el login).
 - **Presupuestos** como limite mensual recurrente por categoria (relacion 1 a 1, se borra en cascada con la categoria); el calculo de estado es una funcion pura con pruebas de borde (79.9%, 80%, 100%, 100.01%).
+- **Exportacion segura**: la consulta es la misma del listado y siempre filtra por el usuario del token. El CSV usa **punto y coma** como separador (el separador de listas de Windows en es-PE, que es el que Excel usa al abrirlo con doble clic), montos con punto decimal y sin separador de miles (Excel los reconoce como numeros) y comillas solo en los textos con punto y coma, comillas o saltos de linea. Lleva BOM UTF-8 para que las tildes y la ñ se vean bien; no se usa la linea `sep=;` porque hace que Excel ignore el BOM. Ademas neutraliza la inyeccion de formulas anteponiendo un apostrofo a los textos que empiezan con =, +, -, @ o tabulador. En el .xlsx los textos se guardan como cadenas (nunca formulas), las fechas como fechas y los montos como numeros. Excel se genera con [DocumentFormat.OpenXml](https://github.com/dotnet/Open-XML-SDK) (MIT, Microsoft), sin dependencias de licencia comercial.
 - Los montos se formatean con `Intl.NumberFormat` (soles peruanos) y las fechas usan la hora local (no UTC), desde utilidades probadas.
 
 ## Posibles mejoras
 
-- Exportar movimientos a CSV/Excel.
 - Movimientos recurrentes.
 - PostgreSQL como opcion de base de datos para despliegues con varios usuarios concurrentes.
 - Refresh tokens en cookie httpOnly (hoy el JWT vive en localStorage).

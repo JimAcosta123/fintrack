@@ -1,6 +1,9 @@
 import { useCallback, useState } from 'react';
-import { categoriesApi, errorMessage, transactionsApi, type TransactionFilters } from '../api/client';
+import {
+  categoriesApi, errorMessage, exportApi, saveBlob, transactionsApi, type ExportFilters, type ExportFormat, type TransactionFilters,
+} from '../api/client';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ExportButtons } from '../components/ExportButtons';
 import { MonthPicker } from '../components/MonthPicker';
 import { TransactionForm } from '../components/TransactionForm';
 import { TransactionTable } from '../components/TransactionTable';
@@ -53,6 +56,21 @@ export function Transactions() {
     } catch (err) {
       setActionError(errorMessage(err));
       throw err; // el formulario conserva los datos para corregirlos
+    }
+  }
+
+  // Exporta con los mismos filtros que se ven en pantalla (mes, tipo, categoria y busqueda), sin paginar
+  async function handleExport(format: ExportFormat) {
+    setActionError('');
+    const exportFilters: ExportFilters = {
+      month: filters.month, type: filters.type, categoryId: filters.categoryId, search: filters.search,
+    };
+    try {
+      const { blob, filename } = await exportApi.download(format, exportFilters);
+      saveBlob(blob, filename);
+    } catch (err) {
+      setActionError(errorMessage(err));
+      throw err;
     }
   }
 
@@ -118,7 +136,10 @@ export function Transactions() {
         />
 
         <section className="card" aria-busy={list.loading}>
-          <h2>Listado {data ? `(${data.totalItems})` : ''}</h2>
+          <div className="section-header">
+            <h2>Listado {data ? `(${data.totalItems})` : ''}</h2>
+            <ExportButtons onExport={handleExport} disabled={!data || data.totalItems === 0 || list.loading} />
+          </div>
           {!data && list.loading && <p className="muted empty">Cargando movimientos...</p>}
           {data && (
             <div className={list.loading ? 'is-loading' : undefined}>
