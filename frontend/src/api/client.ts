@@ -104,6 +104,66 @@ export const transactionsApi = {
   remove: (id: number) => api.delete(`/transactions/${id}`),
 };
 
+export type ExportFormat = 'csv' | 'xlsx';
+
+/** Filtros que se envian al exportar: los mismos del listado, sin paginacion. */
+export type ExportFilters = Omit<TransactionFilters, 'page' | 'pageSize'>;
+
+/** Saca el nombre de archivo de Content-Disposition (soporta filename*=UTF-8''...). */
+export function filenameFromDisposition(header: string | undefined | null, fallback: string): string {
+  if (!header) return fallback;
+  const star = /filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      // cae al filename simple
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(header);
+  return plain ? plain[1].trim() : fallback;
+}
+
+export const exportApi = {
+  /**
+   * Descarga el archivo como Blob (con el JWT del interceptor; un <a href> no podria enviarlo).
+   * Si la API responde con error, el cuerpo llega como Blob: se convierte a JSON para que errorMessage lo lea.
+   */
+  download: async (format: ExportFormat, filters: ExportFilters): Promise<{ blob: Blob; filename: string }> => {
+    try {
+      const res = await api.get<Blob>('/transactions/export', {
+        params: { ...filters, format },
+        responseType: 'blob',
+        timeout: 60_000,
+      });
+      const disposition = res.headers['content-disposition'] as string | undefined;
+      return { blob: res.data, filename: filenameFromDisposition(disposition, `fintrack-movimientos.${format}`) };
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+        try {
+          error.response.data = JSON.parse(await error.response.data.text());
+        } catch {
+          // no era JSON: se deja como esta
+        }
+      }
+      throw error;
+    }
+  },
+};
+
+/** Hace que el navegador descargue un Blob con el nombre indicado. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Se libera despues de que el navegador empezo la descarga
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const budgetsApi = {
   overview: (month: string, signal?: AbortSignal) =>
     api.get<BudgetOverview>('/budgets', { params: { month }, signal }).then((r) => r.data),

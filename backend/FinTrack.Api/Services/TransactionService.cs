@@ -25,6 +25,39 @@ public class TransactionService
         var page = Math.Max(q.Page, 1);
         var pageSize = Math.Clamp(q.PageSize, 1, MaxPageSize);
 
+        var query = Filtered(userId, q);
+        var total = await query.CountAsync(ct);
+        // Proyeccion directa en SQL: solo se leen las columnas necesarias
+        var items = await query.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(t => new TransactionResponse(t.Id, t.Amount, t.Date, t.Description, t.CategoryId, t.Category!.Name, t.Category.Type))
+            .ToListAsync(ct);
+
+        return new PagedResponse<TransactionResponse>(items, page, pageSize, total, (int)Math.Ceiling(total / (double)pageSize));
+    }
+
+    /// <summary>
+    /// Todos los movimientos que cumplen los filtros (sin paginar), del mas antiguo al mas reciente, para exportar.
+    /// Lanza 400 si superan <paramref name="maxRows"/>, para no generar archivos gigantes en memoria.
+    /// </summary>
+    public async Task<List<TransactionResponse>> ListForExportAsync(int userId, TransactionQuery q, int maxRows, CancellationToken ct = default)
+    {
+        var query = Filtered(userId, q);
+        var items = await query.OrderBy(t => t.Date).ThenBy(t => t.Id)
+            .Take(maxRows + 1)
+            .Select(t => new TransactionResponse(t.Id, t.Amount, t.Date, t.Description, t.CategoryId, t.Category!.Name, t.Category.Type))
+            .ToListAsync(ct);
+        if (items.Count > maxRows)
+            throw ApiException.BadRequest($"Hay mas de {maxRows:N0} movimientos con estos filtros; filtra por mes para exportar.");
+        return items;
+    }
+
+    /// <summary>
+    /// Consulta base del listado y la exportacion. Siempre filtra por el usuario: nadie puede
+    /// listar ni exportar movimientos ajenos.
+    /// </summary>
+    private IQueryable<Transaction> Filtered(int userId, TransactionQuery q)
+    {
         var query = _db.Transactions.AsNoTracking().Where(t => t.UserId == userId);
         if (!string.IsNullOrWhiteSpace(q.Month))
         {
@@ -39,15 +72,7 @@ public class TransactionService
             var pattern = "%" + q.Search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
             query = query.Where(t => t.Description != null && EF.Functions.Like(t.Description, pattern, "\\"));
         }
-
-        var total = await query.CountAsync(ct);
-        // Proyeccion directa en SQL: solo se leen las columnas necesarias
-        var items = await query.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
-            .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(t => new TransactionResponse(t.Id, t.Amount, t.Date, t.Description, t.CategoryId, t.Category!.Name, t.Category.Type))
-            .ToListAsync(ct);
-
-        return new PagedResponse<TransactionResponse>(items, page, pageSize, total, (int)Math.Ceiling(total / (double)pageSize));
+        return query;
     }
 
     public async Task<TransactionResponse> CreateAsync(int userId, TransactionRequest request, CancellationToken ct = default)
